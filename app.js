@@ -249,12 +249,11 @@ function toggleFlag(row) {
 }
 
 function openSheet() {
-  paused = false;
+  setPaused(false);
   filter = 'all';
   $$('#sheetFilter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
   $('#sheetTitle').textContent = exam.title;
   bubbleBlocks($('#sheet'), exam.questions, exam.answers, exam.flags);
-  setPaused(false);
   updateStatus();
   show('sheet');
 }
@@ -262,6 +261,7 @@ function updateStatus() {
   const total = exam.questions.length;
   const done = exam.questions.filter(n => exam.answers[n]).length;
   $('#sheetMeta').textContent = [exam.book, exam.subject, `${fa(done)} از ${fa(total)} پاسخ داده شده`].filter(Boolean).join(' • ');
+  $('#floatCount').textContent = `${fa(done)} / ${fa(total)}`;
   $('#progressBar').style.width = (done / total * 100) + '%';
   $('#clock').textContent = clockText(exam.elapsed);
 }
@@ -274,11 +274,19 @@ function applyFilter() {
     block.hidden = !$$('.q', block).some(r => !r.hidden);
   });
 }
+let focusBeforePause = null;
 function setPaused(value) {
+  if (value === paused) return;
   paused = value;
-  $('#sheet').hidden = value;
+  if (value) focusBeforePause = document.activeElement;
   $('#paused').hidden = !value;
-  $('#pauseBtn').textContent = value ? 'ادامه' : 'توقف';
+  // هنگام توقف، پشت پرده قابل کلیک و فوکوس نیست و جای اسکرول حفظ می‌شود
+  $$('#sheetView > :not(.overlay), .topbar').forEach(n => { n.inert = value; });
+  if (value) {
+    $('#pausedClock').textContent = clockText(exam.elapsed);
+    $('#resumeBtn').focus({ preventScroll: true });
+    save();
+  } else focusBeforePause?.focus({ preventScroll: true });
 }
 
 $('#sheet').addEventListener('click', e => {
@@ -296,11 +304,13 @@ $('#sheetFilter').addEventListener('click', e => {
   $$('#sheetFilter button').forEach(b => b.classList.toggle('on', b === btn));
   applyFilter();
 });
-$('#pauseBtn').onclick = () => setPaused(!paused);
+$('#pauseBtn').onclick = () => setPaused(true);
 $('#resumeBtn').onclick = () => setPaused(false);
 
 document.addEventListener('keydown', e => {
-  if (view !== 'sheet' || paused || $('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (view !== 'sheet' || $('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyP') return setPaused(!paused);
+  if (paused) return;
   const rows = $$('#sheet .q').filter(r => !r.hidden);
   if (!rows.length) return;
   const current = document.activeElement.closest('#sheet .q');
@@ -398,27 +408,42 @@ $('#gradeBtn').onclick = async () => {
 };
 
 /* ---------- کارنامه ---------- */
-const statusOf = q => !exam.key[q] ? 'nokey' : !exam.answers[q] ? 'blank'
-  : exam.answers[q] === exam.key[q] ? 'correct' : 'wrong';
+// هر سطر: یک سؤال همراه آزمونی که به آن تعلق دارد
+const rowsOf = e => (e.parts || [e]).flatMap(p => p.questions.map(q => ({ q, p })));
+const statusOf = ({ q, p }) => !p.key[q] ? 'nokey' : !p.answers[q] ? 'blank'
+  : p.answers[q] === p.key[q] ? 'correct' : 'wrong';
 
-function score(e) {
-  const s = { correct: 0, wrong: 0, blank: 0 };
-  for (const q of e.questions) {
-    if (!e.key[q]) continue;
-    if (!e.answers[q]) s.blank++;
-    else if (e.answers[q] === e.key[q]) s.correct++;
-    else s.wrong++;
-  }
+function score(rows, negative) {
+  const s = { correct: 0, wrong: 0, blank: 0, nokey: 0 };
+  rows.forEach(r => s[statusOf(r)]++);
   s.total = s.correct + s.wrong + s.blank;
   s.plain = s.total ? s.correct / s.total * 100 : 0;
   s.net = s.total ? (s.correct * 3 - s.wrong) / (s.total * 3) * 100 : 0;
-  s.main = e.negative ? s.net : s.plain;
+  s.main = negative ? s.net : s.plain;
   return s;
+}
+const elapsedOf = e => (e.parts || [e]).reduce((sum, p) => sum + p.elapsed, 0);
+
+// اگر آزمون اصلی هنوز در آرشیو است، نسخه به‌روز آن جایگزین می‌شود
+function syncParts(m) {
+  if (m.parts) m.parts = m.parts.map(p => store[p.id]?.graded ? store[p.id] : p);
+}
+
+function barRow(label, part) {
+  const c = el('i', { class: 'c' }), w = el('i', { class: 'w' });
+  c.style.width = (part.total ? part.correct / part.total * 100 : 0) + '%';
+  w.style.width = (part.total ? part.wrong / part.total * 100 : 0) + '%';
+  return el('div', { class: 'bar-row' },
+    el('span', { text: label }), el('div', { class: 'bar' }, c, w), el('span', { text: pct(part.main) }));
 }
 
 function renderResult() {
-  const s = score(exam);
+  syncParts(exam);
+  const merged = !!exam.parts;
+  const rows = rowsOf(exam).sort((x, y) => x.q - y.q);
+  const s = score(rows, exam.negative);
   const answered = s.correct + s.wrong;
+  const time = elapsedOf(exam);
   const a = s.total ? s.correct / s.total * 360 : 0;
   const b = a + (s.total ? s.wrong / s.total * 360 : 0);
 
@@ -428,41 +453,52 @@ function renderResult() {
     el('span', { class: 'muted', text: exam.negative ? 'با نمره منفی' : 'بدون نمره منفی' })));
   donut.style.background = `conic-gradient(var(--ok) 0 ${a}deg, var(--bad) ${a}deg ${b}deg, var(--line) ${b}deg)`;
 
+  const about = merged ? [`ادغام ${fa(exam.parts.length)} آزمون`] : [exam.book, exam.subject];
   const head = el('div', { class: 'card' },
     el('h1', { text: 'کارنامه: ' + exam.title }),
-    el('p', { class: 'muted', text: [exam.book, exam.subject, new Date(exam.createdAt).toLocaleDateString('fa-IR')].filter(Boolean).join(' • ') }),
+    el('p', { class: 'muted', text: [...about, new Date(exam.createdAt).toLocaleDateString('fa-IR')].filter(Boolean).join(' • ') }),
     el('div', { class: 'score' }, donut, el('div', { class: 'stats' },
       stat('درست', fa(s.correct), 'ok'),
       stat('نادرست', fa(s.wrong), 'bad'),
       stat('نزده', fa(s.blank), 'warn'),
       stat('درصد بدون منفی', pct(s.plain)),
       stat('دقت در پاسخ‌داده‌ها', answered ? pct(s.correct / answered * 100) : '—'),
-      stat('زمان کل', clockText(exam.elapsed)),
-      stat('میانگین هر سؤال (ثانیه)', fa(Math.round(exam.elapsed / exam.questions.length))),
+      stat('زمان کل', clockText(time)),
+      stat('میانگین هر سؤال (ثانیه)', fa(Math.round(time / rows.length))),
       stat('سؤال‌های تصحیح‌شده', fa(s.total)))));
 
+  const cards = [];
+  if (merged) {
+    cards.push(el('div', { class: 'card result-card' }, el('h2', { text: 'عملکرد هر آزمون' }),
+      ...exam.parts.map(p => {
+        const part = score(rowsOf(p), exam.negative);
+        return el('div', { class: 'part' }, el('strong', { text: p.title }),
+          el('div', { class: 'muted', text: `${fa(p.questions.length)} سؤال • درست ${fa(part.correct)} • نادرست ${fa(part.wrong)} • نزده ${fa(part.blank)} • زمان ${clockText(p.elapsed)}` }),
+          barRow('', part));
+      })));
+  }
+
   // عملکرد در دسته‌های ده‌تایی
-  const graded = exam.questions.filter(q => exam.key[q]);
+  const graded = rows.filter(r => statusOf(r) !== 'nokey');
   const bars = el('div', { class: 'card result-card' }, el('h2', { text: 'عملکرد در دسته‌های ده‌تایی' }));
   for (let i = 0; i < graded.length; i += 10) {
     const group = graded.slice(i, i + 10);
-    const part = score({ ...exam, questions: group });
-    const c = el('i', { class: 'c' }), w = el('i', { class: 'w' });
-    c.style.width = part.correct / part.total * 100 + '%';
-    w.style.width = part.wrong / part.total * 100 + '%';
-    bars.append(el('div', { class: 'bar-row' },
-      el('span', { text: `${fa(group[0])} تا ${fa(group[group.length - 1])}` }),
-      el('div', { class: 'bar' }, c, w),
-      el('span', { text: pct(part.main) })));
+    bars.append(barRow(`${fa(group[0].q)} تا ${fa(group[group.length - 1].q)}`, score(group, exam.negative)));
   }
+  cards.push(bars);
 
   const list = el('div', { class: 'review' });
   const names = { correct: 'درست', wrong: 'نادرست', blank: 'نزده', nokey: 'بدون کلید' };
-  const fill = f => list.replaceChildren(...exam.questions
-    .filter(q => f === 'all' || (f === 'flag' ? exam.flags[q] : statusOf(q) === f))
-    .map(q => el('div', { class: 'item ' + statusOf(q) },
-      el('b', { text: `سؤال ${fa(q)}${exam.flags[q] ? ' ⚑' : ''} — ${names[statusOf(q)]}` }),
-      el('div', { class: 'muted', text: `شما: ${exam.answers[q] ? fa(exam.answers[q]) : '—'}  |  کلید: ${exam.key[q] ? fa(exam.key[q]) : '—'}` }))));
+  const fill = f => list.replaceChildren(...rows
+    .filter(r => f === 'all' || (f === 'flag' ? r.p.flags[r.q] : statusOf(r) === f))
+    .map(r => {
+      const { q, p } = r, st = statusOf(r);
+      const item = el('div', { class: 'item ' + st },
+        el('b', { text: `سؤال ${fa(q)}${p.flags[q] ? ' ⚑' : ''} — ${names[st]}` }),
+        el('div', { class: 'muted', text: `شما: ${p.answers[q] ? fa(p.answers[q]) : '—'}  |  کلید: ${p.key[q] ? fa(p.key[q]) : '—'}` }));
+      if (merged) item.append(el('div', { class: 'muted', text: p.title }));
+      return item;
+    }));
   const tabs = el('div', { class: 'tabs no-print' }, ...[['all', 'همه'], ['wrong', 'نادرست'], ['blank', 'نزده'], ['correct', 'درست'], ['flag', 'نشان‌دار']]
     .map(([f, label]) => el('button', { type: 'button', text: label, class: f === 'all' ? 'on' : '', onclick: e => {
       $$('button', tabs).forEach(x => x.classList.toggle('on', x === e.currentTarget));
@@ -471,18 +507,67 @@ function renderResult() {
   fill('all');
 
   const action = (text, onclick, cls = '') => el('button', { type: 'button', class: 'btn ' + cls, text, onclick });
-  const actions = el('div', { class: 'row result-card no-print' },
-    action('ذخیره JSON', saveJson, 'primary'),
-    action('مرور دوباره غلط‌ها و نزده‌ها', retry),
+  const repeated = new Set(rows.map(r => r.q)).size < rows.length;
+  const actions = el('div', { class: 'row result-card no-print' }, action('ذخیره JSON', saveJson, 'primary'));
+  // مرور دوباره وقتی شماره‌ها تکراری باشند ممکن نیست
+  if (!repeated) actions.append(action('مرور دوباره غلط‌ها و نزده‌ها', retry));
+  if (!merged) actions.append(
     action('ویرایش کلید', openKey),
-    action('ویرایش پاسخ‌های من', () => { exam.graded = false; save(); openSheet(); }),
-    action('چاپ / PDF', () => window.print()),
-    action('آزمون جدید', goHome));
+    action('ویرایش پاسخ‌های من', () => { exam.graded = false; save(); openSheet(); }));
+  actions.append(action('چاپ / PDF', () => window.print()), action('بازگشت به خانه', goHome));
 
-  $('#resultView').replaceChildren(head, actions, bars,
+  $('#resultView').replaceChildren(head, actions, ...cards,
     el('div', { class: 'card result-card' }, el('h2', { text: 'مرور سؤال‌ها' }), tabs, list));
   show('result');
 }
+
+/* ---------- ادغام آزمون‌ها ---------- */
+const picked = () => $$('#mergeList input:checked').map(i => store[i.value]).filter(Boolean);
+
+function mergeInfo() {
+  const parts = picked();
+  const rows = parts.flatMap(rowsOf);
+  const repeats = rows.length - new Set(rows.map(r => r.q)).size;
+  $('#mergeInfo').textContent = parts.length
+    ? `${fa(parts.length)} آزمون • ${fa(rows.length)} سؤال` + (repeats ? ` • ${fa(repeats)} شماره تکراری (هر بار جداگانه حساب می‌شود)` : '')
+    : '';
+}
+$('#mergeBtn').onclick = () => {
+  const singles = Object.values(store).filter(e => !e.parts)
+    .sort((x, y) => x.questions[0] - y.questions[0]);
+  if (singles.filter(e => e.graded).length < 2) return toast('برای ادغام حداقل دو آزمون تصحیح‌شده لازم است.');
+  $('#mergeTitle').value = '';
+  $('#mergeNegative').checked = true;
+  $('#mergeList').replaceChildren(...singles.map(e => {
+    const box = el('input', { type: 'checkbox', value: e.id });
+    box.disabled = !e.graded;
+    return el('label', { class: e.graded ? '' : 'off' }, box, el('div', {},
+      el('strong', { text: e.title }),
+      el('div', { class: 'muted', text: [e.book, e.subject, `${fa(e.questions.length)} سؤال`,
+        e.graded ? 'درصد ' + pct(score(rowsOf(e), e.negative).main) : 'تصحیح نشده'].filter(Boolean).join(' • ') })));
+  }));
+  mergeInfo();
+  $('#mergeDlg').showModal();
+};
+$('#mergeList').addEventListener('change', mergeInfo);
+$('#mergeAll').onclick = () => {
+  const boxes = $$('#mergeList input:not(:disabled)');
+  const value = boxes.some(b => !b.checked);
+  boxes.forEach(b => { b.checked = value; });
+  mergeInfo();
+};
+$('#mergeOk').onclick = () => {
+  const parts = picked();
+  const title = $('#mergeTitle').value.trim();
+  if (parts.length < 2) return toast('حداقل دو آزمون را انتخاب کنید.');
+  if (!title) { $('#mergeTitle').focus(); return toast('برای کارنامه کلی یک عنوان بنویسید.'); }
+  const { id, createdAt } = newExam({});
+  exam = { app: APP_ID, version: 1, id, createdAt, title, graded: true,
+    negative: $('#mergeNegative').checked, parts: structuredClone(parts) };
+  save();
+  $('#mergeDlg').close();
+  renderResult();
+};
 
 function newExam(data) {
   return {
@@ -494,11 +579,12 @@ function newExam(data) {
   };
 }
 function retry() {
-  const nums = exam.questions.filter(q => ['wrong', 'blank'].includes(statusOf(q)));
-  if (!nums.length) return toast('سؤال غلط یا نزده‌ای ندارید.');
-  const key = Object.fromEntries(nums.map(q => [q, exam.key[q]]));
-  exam = newExam({ title: (exam.title + ' (مرور)').slice(0, 80), book: exam.book, subject: exam.subject,
-    negative: exam.negative, questions: nums, key });
+  const rows = rowsOf(exam).filter(r => ['wrong', 'blank'].includes(statusOf(r)));
+  if (!rows.length) return toast('سؤال غلط یا نزده‌ای ندارید.');
+  const first = (exam.parts || [exam])[0];
+  const key = Object.fromEntries(rows.map(({ q, p }) => [q, p.key[q]]));
+  exam = newExam({ title: (exam.title + ' (مرور)').slice(0, 80), book: first.book, subject: first.subject,
+    negative: exam.negative, questions: unique(rows.map(r => r.q)), key });
   save();
   openSheet();
 }
@@ -509,7 +595,8 @@ async function saveJson() {
   if (name === null) return;
   const safe = name.replace(/[\\/:*?"<>|]/g, '-').replace(/\.json$/i, '').trim() || 'exam';
   save();
-  const data = { ...exam, result: exam.graded ? score(exam) : null };
+  syncParts(exam);
+  const data = { ...exam, result: exam.graded ? score(rowsOf(exam), exam.negative) : null };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   el('a', { href: url, download: safe + '.json' }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -519,6 +606,17 @@ $$('[data-save]').forEach(b => { b.onclick = saveJson; });
 
 // فقط داده‌های معتبر از فایل پذیرفته می‌شود
 function normalize(d) {
+  if (d?.app === APP_ID && Array.isArray(d.parts)) {
+    const parts = d.parts.map(p => normalize({ ...p, parts: undefined }));
+    if (!parts.length) throw new Error('invalid');
+    return {
+      app: APP_ID, version: 1, parts, graded: true, negative: d.negative !== false,
+      id: /^[a-z0-9]{6,30}$/.test(d.id) ? d.id : newExam({}).id,
+      title: typeof d.title === 'string' && d.title ? d.title.slice(0, 80) : 'کارنامه کلی',
+      createdAt: Number.isNaN(Date.parse(d.createdAt)) ? new Date().toISOString() : d.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+  }
   if (!d || d.app !== APP_ID || !Array.isArray(d.questions)) throw new Error('invalid');
   const questions = unique(d.questions.filter(n => Number.isInteger(n) && n > 0 && n <= MAX_NUM));
   const pick = (obj, ok) => Object.fromEntries(questions.filter(q => ok(obj?.[q])).map(q => [q, obj[q]]));
@@ -557,10 +655,13 @@ $('#importFile').onchange = async e => {
 function renderHistory() {
   const items = Object.values(store).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   $('#history').replaceChildren(...items.map(item => {
-    const info = item.graded ? 'درصد ' + pct(score(item).main) : 'نیمه‌کاره';
+    syncParts(item);
+    const count = rowsOf(item).length;
+    const info = item.graded ? 'درصد ' + pct(score(rowsOf(item), item.negative).main) : 'نیمه‌کاره';
+    const kind = item.parts ? `کارنامه کلی ${fa(item.parts.length)} آزمون • ` : '';
     return el('li', {},
       el('div', {}, el('strong', { text: item.title }),
-        el('span', { class: 'muted', text: `${fa(item.questions.length)} سؤال • ${info} • ${new Date(item.createdAt).toLocaleDateString('fa-IR')}` })),
+        el('span', { class: 'muted', text: `${kind}${fa(count)} سؤال • ${info} • ${new Date(item.createdAt).toLocaleDateString('fa-IR')}` })),
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', text: item.graded ? 'کارنامه' : 'ادامه', onclick: () => openExam(item.id) }),
         el('button', { type: 'button', class: 'btn small danger', text: 'حذف', onclick: async () => {
