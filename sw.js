@@ -1,5 +1,5 @@
 // اول شبکه، و در حالت آفلاین از حافظه
-const CACHE = 'pasokhbarg-v2';
+const CACHE = 'pasokhbarg-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.png', 'Shabnam.ttf', 'Shabnam_Bold.ttf'];
 
 self.addEventListener('install', e => {

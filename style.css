@@ -28,7 +28,17 @@ p { margin: .25rem 0; }
 main { max-width: 1100px; margin: auto; padding: 0 1rem 3rem; }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 1.25rem; box-shadow: var(--shadow); }
-.home-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 1rem; align-items: start; }
+.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; max-width: 720px; margin: 1rem auto 0; }
+.menu { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: 2rem 1rem; }
+.menu strong { font-size: 1.2rem; }
+.menu-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; background: var(--brand-soft); color: var(--brand); font-size: 1.8rem; margin-bottom: .5rem; }
+.json-card { display: block; width: 100%; max-width: 720px; margin: 1rem auto 0; padding: .8rem 1rem; }
+.menu:hover, .json-card:hover { border-color: var(--brand); }
+.dlg-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.dlg-head h2 { margin: 0; }
+h2.plain { font-weight: 400; }
+h2.sub { margin-top: 1rem; }
+dialog.mid-dlg { width: min(640px, calc(100vw - 1.5rem)); }
 .field { display: block; margin-bottom: .9rem; font-weight: 700; font-size: .92rem; }
 input:not([type=checkbox]):not([type=file]), textarea {
   display: block; width: 100%; margin-top: .25rem; padding: .55rem .8rem; font-weight: 400;
@@ -123,10 +133,11 @@ dialog::backdrop { background: rgb(10 10 25 / .55); backdrop-filter: blur(3px); 
 #toast.show { opacity: 1; }
 
 @media (max-width: 760px) {
-  .home-grid, .score { grid-template-columns: 1fr; }
+  .score { grid-template-columns: 1fr; }
   .donut { margin: auto; }
   .bar-row { grid-template-columns: 7rem 1fr 3.5rem; }
 }
+@media (max-width: 520px) { .home-grid { grid-template-columns: 1fr; } .menu { padding: 1.25rem 1rem; } }
 @media (max-width: 420px) { .two { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media print {

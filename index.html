@@ -24,32 +24,20 @@
     <!-- خانه -->
     <section id="homeView" class="view">
       <div class="home-grid">
-        <form id="newForm" class="card" autocomplete="off">
-          <h1>آزمون جدید</h1>
-          <label class="field">عنوان آزمون
-            <input id="title" maxlength="80" placeholder="مثلاً: فصل ۳، دور اول">
-          </label>
-          <div class="two">
-            <label class="field">نام کتاب<input id="book" maxlength="60" placeholder="اختیاری"></label>
-            <label class="field">درس<input id="subject" maxlength="60" placeholder="اختیاری"></label>
-          </div>
-          <div class="field">شماره سؤال‌ها<div id="setupPicker"></div></div>
-          <label class="check"><input type="checkbox" id="negative" checked> نمره منفی دارد (هر ۳ غلط، یک درست را حذف می‌کند)</label>
-          <button class="btn primary big" type="submit">ساخت پاسخ‌برگ</button>
-        </form>
-
-        <div class="card">
-          <div class="row between">
-            <h2>آرشیو آزمون‌ها</h2>
-            <div class="row">
-              <button class="btn" id="mergeBtn" type="button">ادغام آزمون‌ها</button>
-              <button class="btn" id="importBtn" type="button">بارگذاری JSON</button>
-            </div>
-            <input type="file" id="importFile" accept=".json,application/json" multiple hidden>
-          </div>
-          <ul id="history" class="history"></ul>
-        </div>
+        <button class="card menu" type="button" data-open="newDlg">
+          <span class="menu-icon" aria-hidden="true">＋</span>
+          <strong>آزمون جدید</strong>
+          <span class="muted">ساخت پاسخ‌برگ تازه</span>
+        </button>
+        <button class="card menu" type="button" data-open="archiveDlg">
+          <span class="menu-icon" aria-hidden="true">☰</span>
+          <strong>آرشیو آزمون‌ها</strong>
+          <span class="muted" id="archiveCount"></span>
+        </button>
       </div>
+      <button class="card json-card" type="button" data-open="jsonDlg">
+        <span aria-hidden="true">⇅</span> بارگذاری و ذخیره JSON
+      </button>
     </section>
 
     <!-- پاسخ‌برگ -->
@@ -94,6 +82,40 @@
     <!-- کارنامه -->
     <section id="resultView" class="view" hidden></section>
   </main>
+
+  <dialog id="newDlg">
+    <div class="dlg-head"><h2>آزمون جدید</h2><button class="btn small" type="button" data-close>بستن</button></div>
+        <form id="newForm" autocomplete="off">
+          <label class="field">عنوان آزمون
+            <input id="title" maxlength="80" placeholder="مثلاً: فصل ۳، دور اول">
+          </label>
+          <div class="two">
+            <label class="field">نام کتاب<input id="book" maxlength="60" placeholder="اختیاری"></label>
+            <label class="field">درس<input id="subject" maxlength="60" placeholder="اختیاری"></label>
+          </div>
+          <div class="field">شماره سؤال‌ها<div id="setupPicker"></div></div>
+          <label class="check"><input type="checkbox" id="negative" checked> نمره منفی دارد (هر ۳ غلط، یک درست را حذف می‌کند)</label>
+          <button class="btn primary big" type="submit">ساخت پاسخ‌برگ</button>
+        </form>
+  </dialog>
+
+  <dialog id="archiveDlg" class="mid-dlg">
+    <div class="dlg-head"><h2>آرشیو آزمون‌ها</h2><button class="btn small" type="button" data-close>بستن</button></div>
+    <button class="btn" id="mergeBtn" type="button">ادغام آزمون‌ها</button>
+    <ul id="history" class="history"></ul>
+  </dialog>
+
+  <dialog id="jsonDlg" class="mid-dlg">
+    <div class="dlg-head"><h2 class="plain">بارگذاری و ذخیره JSON</h2><button class="btn small" type="button" data-close>بستن</button></div>
+    <div class="row">
+      <button class="btn" id="importBtn" type="button">بارگذاری JSON</button>
+      <button class="btn" id="exportAll" type="button">ذخیره کل آرشیو در یک فایل</button>
+      <input type="file" id="importFile" accept=".json,application/json" multiple hidden>
+    </div>
+    <p class="muted">فایل تک‌آزمون و فایل کل آرشیو هر دو از دکمه بارگذاری خوانده می‌شوند.</p>
+    <h2 class="sub">ذخیره تکی</h2>
+    <ul id="exportList" class="history"></ul>
+  </dialog>
 
   <dialog id="rangesDlg">
     <h2>بازه‌های پراکنده</h2>

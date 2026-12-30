@@ -205,6 +205,7 @@ let view = 'home', paused = false, filter = 'all';
 
 function show(name) {
   view = name;
+  $$('dialog[open]').forEach(d => d.close());
   $$('.view').forEach(v => { v.hidden = v.id !== name + 'View'; });
   window.scrollTo(0, 0);
 }
@@ -508,7 +509,7 @@ function renderResult() {
 
   const action = (text, onclick, cls = '') => el('button', { type: 'button', class: 'btn ' + cls, text, onclick });
   const repeated = new Set(rows.map(r => r.q)).size < rows.length;
-  const actions = el('div', { class: 'row result-card no-print' }, action('ذخیره JSON', saveJson, 'primary'));
+  const actions = el('div', { class: 'row result-card no-print' }, action('ذخیره JSON', saveJson));
   // مرور دوباره وقتی شماره‌ها تکراری باشند ممکن نیست
   if (!repeated) actions.append(action('مرور دوباره غلط‌ها و نزده‌ها', retry));
   if (!merged) actions.append(
@@ -590,19 +591,34 @@ function retry() {
 }
 
 /* ---------- خروجی و ورودی JSON ---------- */
-async function saveJson() {
-  const name = await ask('ذخیره آزمون', 'نام فایل را بنویسید:', exam.title);
+// آماده‌سازی داده یک آزمون برای فایل
+function exportData(item) {
+  syncParts(item);
+  return { ...item, result: item.graded ? score(rowsOf(item), item.negative) : null };
+}
+async function download(title, defaultName, data) {
+  const name = await ask(title, 'نام فایل را بنویسید:', defaultName);
   if (name === null) return;
   const safe = name.replace(/[\\/:*?"<>|]/g, '-').replace(/\.json$/i, '').trim() || 'exam';
-  save();
-  syncParts(exam);
-  const data = { ...exam, result: exam.graded ? score(rowsOf(exam), exam.negative) : null };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   el('a', { href: url, download: safe + '.json' }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast('فایل آماده دانلود شد.');
 }
+const saveExam = item => download('ذخیره آزمون', item.title, exportData(item));
+function saveJson() {
+  save();
+  return saveExam(exam);
+}
 $$('[data-save]').forEach(b => { b.onclick = saveJson; });
+
+$('#exportAll').onclick = () => {
+  const exams = sorted().map(exportData);
+  if (!exams.length) return toast('آرشیو خالی است.');
+  const today = new Date().toLocaleDateString('fa-IR-u-nu-latn').replace(/\//g, '-');
+  download('ذخیره کل آرشیو', `آرشیو ${today}`,
+    { app: APP_ID, type: 'archive', version: 1, exportedAt: new Date().toISOString(), exams });
+};
 
 // فقط داده‌های معتبر از فایل پذیرفته می‌شود
 function normalize(d) {
@@ -636,24 +652,42 @@ function normalize(d) {
 }
 $('#importBtn').onclick = () => $('#importFile').click();
 $('#importFile').onchange = async e => {
-  let ok = 0, failed = 0;
+  const items = [];
+  let failed = 0;
   for (const file of e.target.files) {
     try {
-      const item = normalize(JSON.parse(await file.text()));
-      if (store[item.id] && !await ask('آزمون تکراری', `«${item.title}» در آرشیو هست. جایگزین شود؟`)) continue;
-      store[item.id] = item;
-      ok++;
+      const data = JSON.parse(await file.text());
+      const list = data?.app === APP_ID && data.type === 'archive' ? data.exams : [data];
+      for (const raw of list) {
+        try { items.push(normalize(raw)); } catch { failed++; }
+      }
     } catch { failed++; }
   }
   e.target.value = '';
+  // برای همه موارد تکراری فقط یک بار پرسیده می‌شود
+  const repeats = items.filter(i => store[i.id]).length;
+  const replace = repeats > 0 && await ask('آزمون تکراری',
+    `${fa(repeats)} آزمون در آرشیو هست. «تأیید» آن‌ها را جایگزین می‌کند و «انصراف» نسخه فعلی را نگه می‌دارد.`);
+  let ok = 0;
+  for (const item of items) {
+    if (store[item.id] && !replace) continue;
+    store[item.id] = item;
+    ok++;
+  }
   persist();
   renderHistory();
-  toast(failed ? `${fa(failed)} فایل معتبر نبود. ${fa(ok)} آزمون اضافه شد.` : `${fa(ok)} آزمون بارگذاری شد.`);
+  toast(failed ? `${fa(failed)} مورد معتبر نبود. ${fa(ok)} آزمون بارگذاری شد.` : `${fa(ok)} آزمون بارگذاری شد.`);
 };
 
 /* ---------- آرشیو ---------- */
+// ترتیب بر اساس زمان ساخت؛ جدیدترین بالا
+const sorted = () => Object.values(store).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+const createdText = item => new Date(item.createdAt).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' });
+const emptyRow = () => el('li', { class: 'empty', text: 'هنوز آزمونی ثبت نشده است.' });
+
 function renderHistory() {
-  const items = Object.values(store).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const items = sorted();
+  $('#archiveCount').textContent = items.length ? `${fa(items.length)} آزمون` : 'هنوز آزمونی ندارید';
   $('#history').replaceChildren(...items.map(item => {
     syncParts(item);
     const count = rowsOf(item).length;
@@ -661,7 +695,7 @@ function renderHistory() {
     const kind = item.parts ? `کارنامه کلی ${fa(item.parts.length)} آزمون • ` : '';
     return el('li', {},
       el('div', {}, el('strong', { text: item.title }),
-        el('span', { class: 'muted', text: `${kind}${fa(count)} سؤال • ${info} • ${new Date(item.createdAt).toLocaleDateString('fa-IR')}` })),
+        el('span', { class: 'muted', text: `${kind}${fa(count)} سؤال • ${info} • ${createdText(item)}` })),
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', text: item.graded ? 'کارنامه' : 'ادامه', onclick: () => openExam(item.id) }),
         el('button', { type: 'button', class: 'btn small danger', text: 'حذف', onclick: async () => {
@@ -671,8 +705,15 @@ function renderHistory() {
           renderHistory();
         } })));
   }));
-  if (!items.length) $('#history').append(el('li', { class: 'empty', text: 'هنوز آزمونی ثبت نشده است.' }));
+  $('#exportList').replaceChildren(...items.map(item => el('li', {},
+    el('div', {}, el('strong', { text: item.title }), el('span', { class: 'muted', text: createdText(item) })),
+    el('button', { type: 'button', class: 'btn small', text: 'ذخیره JSON', onclick: () => saveExam(item) }))));
+  if (!items.length) {
+    $('#history').append(emptyRow());
+    $('#exportList').append(emptyRow());
+  }
 }
+$$('[data-open]').forEach(b => { b.onclick = () => { renderHistory(); $('#' + b.dataset.open).showModal(); }; });
 
 /* ---------- شروع ---------- */
 const setupPicker = createPicker($('#setupPicker'));
