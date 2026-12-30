@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="description" content="پاسخ‌برگ هوشمند برای کتاب تست">
+  <title>پاسخ‌برگ من</title>
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="brand" id="homeBtn" type="button">
+      <img src="icon.png" alt="" width="36" height="36">
+      <span>پاسخ‌برگ من</span>
+    </button>
+    <button class="btn ghost" id="themeBtn" type="button">حالت تیره</button>
+  </header>
+
+  <main>
+    <!-- خانه -->
+    <section id="homeView" class="view">
+      <div class="home-grid">
+        <form id="newForm" class="card" autocomplete="off">
+          <h1>آزمون جدید</h1>
+          <label class="field">عنوان آزمون
+            <input id="title" maxlength="80" placeholder="مثلاً: فصل ۳، دور اول">
+          </label>
+          <div class="two">
+            <label class="field">نام کتاب<input id="book" maxlength="60" placeholder="اختیاری"></label>
+            <label class="field">درس<input id="subject" maxlength="60" placeholder="اختیاری"></label>
+          </div>
+          <div class="field">شماره سؤال‌ها<div id="setupPicker"></div></div>
+          <label class="check"><input type="checkbox" id="negative" checked> نمره منفی دارد (هر ۳ غلط، یک درست را حذف می‌کند)</label>
+          <button class="btn primary big" type="submit">ساخت پاسخ‌برگ</button>
+        </form>
+
+        <div class="card">
+          <div class="row between">
+            <h2>آرشیو آزمون‌ها</h2>
+            <button class="btn" id="importBtn" type="button">بارگذاری JSON</button>
+            <input type="file" id="importFile" accept=".json,application/json" multiple hidden>
+          </div>
+          <ul id="history" class="history"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- پاسخ‌برگ -->
+    <section id="sheetView" class="view" hidden>
+      <div class="toolbar card">
+        <div class="row between">
+          <div>
+            <h1 id="sheetTitle"></h1>
+            <p id="sheetMeta" class="muted"></p>
+          </div>
+          <div class="timer">
+            <span id="clock">۰۰:۰۰</span>
+            <button class="btn small" id="pauseBtn" type="button">توقف</button>
+          </div>
+        </div>
+        <div class="progress"><i id="progressBar"></i></div>
+        <div class="row between">
+          <div class="tabs" id="sheetFilter">
+            <button type="button" data-f="all" class="on">همه</button>
+            <button type="button" data-f="blank">بی‌پاسخ</button>
+            <button type="button" data-f="flag">نشان‌دار</button>
+          </div>
+          <div class="row">
+            <button class="btn" id="addBtn" type="button">افزودن سؤال</button>
+            <button class="btn" data-save type="button">ذخیره JSON</button>
+            <button class="btn primary" id="finishBtn" type="button">پایان و ورود کلید</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint muted">برای پاک کردن، دوباره روی همان گزینه بزنید. کیبورد: ۱ تا ۴ انتخاب گزینه، ↑ و ↓ جابه‌جایی، F نشان‌دار کردن.</p>
+      <div id="sheet" class="sheet"></div>
+      <div id="paused" class="card paused" hidden>
+        <h2>آزمون متوقف است</h2>
+        <button class="btn primary" id="resumeBtn" type="button">ادامه</button>
+      </div>
+    </section>
+
+    <!-- کارنامه -->
+    <section id="resultView" class="view" hidden></section>
+  </main>
+
+  <dialog id="rangesDlg">
+    <h2>بازه‌های پراکنده</h2>
+    <p class="muted">هر ردیف یک بازه است. برای تک‌سؤال، فقط خانه «از» را پر کنید.</p>
+    <div id="rangeRows"></div>
+    <button class="btn wide" id="addRow" type="button">+ افزودن ردیف</button>
+    <p id="rangeInfo" class="info" aria-live="polite"></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>انصراف</button>
+      <button class="btn primary" id="rangesOk" type="button">تأیید</button>
+    </div>
+  </dialog>
+
+  <dialog id="addDlg">
+    <h2>افزودن سؤال به این آزمون</h2>
+    <div id="addPicker"></div>
+    <div class="actions">
+      <button class="btn" type="button" data-close>انصراف</button>
+      <button class="btn primary" id="addOk" type="button">افزودن</button>
+    </div>
+  </dialog>
+
+  <dialog id="keyDlg" class="wide-dlg">
+    <h2>پاسخ‌نامه کلیدی</h2>
+    <label class="field">ورود سریع (ارقام کلید را پشت سر هم و به ترتیب سؤال‌ها بنویسید؛ برای «بدون کلید» صفر بگذارید)
+      <textarea id="quickKey" rows="2" dir="ltr" inputmode="numeric" placeholder="1 3 4 2 2 1 ..."></textarea>
+    </label>
+    <p id="keyInfo" class="info" aria-live="polite"></p>
+    <div id="keySheet" class="sheet compact"></div>
+    <div class="actions">
+      <button class="btn" type="button" data-close>بعداً</button>
+      <button class="btn primary" id="gradeBtn" type="button">تصحیح و نمایش کارنامه</button>
+    </div>
+  </dialog>
+
+  <dialog id="askDlg">
+    <form method="dialog">
+      <h2 id="askTitle"></h2>
+      <p id="askText"></p>
+      <input id="askInput" maxlength="100">
+      <div class="actions">
+        <button class="btn" value="no" formnovalidate>انصراف</button>
+        <button class="btn primary" value="yes" id="askYes">تأیید</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
