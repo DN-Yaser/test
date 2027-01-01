@@ -342,6 +342,25 @@ setInterval(() => {
   if (exam.elapsed % 5 === 0) save();
 }, 1000);
 
+/* ---------- ریست آزمون ---------- */
+// زمان و پاسخ‌ها پاک می‌شوند؛ کلید و نشان‌ها باقی می‌مانند
+async function resetExam(id) {
+  const title = store[id].title;
+  if (!await ask('ریست آزمون', `زمان «${title}» صفر و همه پاسخ‌های شما پاک شود؟ این کار برگشت‌پذیر نیست.`)) return false;
+  // شیء تازه ساخته می‌شود تا نسخه داخل کارنامه‌های کلی دست نخورد
+  store[id] = { ...store[id], answers: {}, elapsed: 0, graded: false, updatedAt: new Date().toISOString() };
+  persist();
+  return true;
+}
+$('#resetBtn').onclick = async () => {
+  const id = exam.id;
+  if (!await resetExam(id)) return;
+  exam = store[id];
+  openSheet();
+  setPaused(true); // تایمر با زدن «ادامه» شروع می‌شود
+  toast('آزمون ریست شد.');
+};
+
 /* ---------- افزودن سؤال ---------- */
 const addPicker = createPicker($('#addPicker'));
 $('#addBtn').onclick = () => { addPicker.reset(); $('#addDlg').showModal(); };
@@ -698,6 +717,12 @@ function renderHistory() {
         el('span', { class: 'muted', text: `${kind}${fa(count)} سؤال • ${info} • ${createdText(item)}` })),
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', text: item.graded ? 'کارنامه' : 'ادامه', onclick: () => openExam(item.id) }),
+        // کارنامه کلی پاسخ‌برگ ندارد، پس ریست هم ندارد
+        ...(item.parts ? [] : [el('button', { type: 'button', class: 'btn small', text: 'ریست', onclick: async () => {
+          if (!await resetExam(item.id)) return;
+          renderHistory();
+          toast('آزمون ریست شد.');
+        } })]),
         el('button', { type: 'button', class: 'btn small danger', text: 'حذف', onclick: async () => {
           if (!await ask('حذف آزمون', `«${item.title}» حذف شود؟`)) return;
           delete store[item.id];
